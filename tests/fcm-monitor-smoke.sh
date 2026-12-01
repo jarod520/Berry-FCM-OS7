@@ -147,15 +147,15 @@ settime 10001
 j="$(run status)"
 assert_json "$j" fcm_state=connecting
 settime 10061
-export MCS_AM_FAIL_ACTION=GCM_RECONNECT
+export MCS_AM_FAIL_ACTION=GcmService
 run monitor >/dev/null
 unset MCS_AM_FAIL_ACTION
 requests 4
 cat > "$TMP/expected-recovery.log" <<'EXPECTED'
+startservice --user 0 -n com.google.android.gms/.gcm.GcmService
 broadcast --user 0 -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms
 broadcast --user 0 -a com.google.android.intent.action.MCS_HEARTBEAT -p com.google.android.gms
 broadcast --user 0 -a com.google.android.gms.gcm.ACTION_HEARTBEAT_NOW -p com.google.android.gms
-startservice --user 0 -n com.google.android.gms/.gcm.GcmService
 EXPECTED
 diff -u "$TMP/expected-recovery.log" "$TMP/am.log" || fail "unexpected recovery commands or escalation order"
 j="$(run status)"
@@ -183,7 +183,7 @@ settime 10064
 j="$(run status)"
 assert_json "$j" fcm_state=connecting
 settime 10124
-export MCS_AM_CONNECT_ON_ACTION=MCS_HEARTBEAT
+export MCS_AM_CONNECT_ON_ACTION=GCM_RECONNECT
 run monitor >/dev/null
 unset MCS_AM_CONNECT_ON_ACTION
 requests 6

@@ -31,6 +31,12 @@ case "${MCS_SS_MODE:-absent}" in
   large_connected) echo 'ESTAB 0 0 192.0.2.1:45000 192.0.2.3:5228 uid:10200 ino:100';;
   large_learned443) echo 'ESTAB 0 0 192.0.2.1:45000 192.0.2.3:443 uid:10200 ino:101';;
   connected) echo 'ESTAB 0 0 10.0.0.2:45000 142.250.157.188:5228 uid:10200 ino:101';;
+  service_connected)
+    if [ -f "$MCS_SERVICE_CONNECTED" ]; then
+        echo 'ESTAB 0 0 10.0.0.2:45000 142.250.157.188:5228 uid:10200 ino:101'
+    else
+        echo 'ESTAB 0 0 10.0.0.2:45000 1.1.1.1:443 uid:1000 ino:104'
+    fi;;
   quiet)
     echo 'ESTAB 0 0 10.0.0.2:45000 142.250.157.188:5228 uid:10200 ino:101'
     echo ' cubic unacked:0 retrans:0/57 lastrcv:1800001';;
@@ -45,6 +51,15 @@ cat > "$TMP/bin/am" <<'MOCK'
 #!/bin/sh
 echo "$*" >> "$MCS_AM_LOG"
 if [ "${MCS_AM_FAIL:-0}" = 1 ]; then
+    echo 'Permission Denial: fixture'
+    exit 1
+fi
+if [ "$1" = startservice ]; then
+    if [ "${MCS_AM_SERVICE_CONNECT:-0}" = 1 ]; then
+        touch "$MCS_SERVICE_CONNECTED"
+        echo 'Starting service: fixture'
+        exit 0
+    fi
     echo 'Permission Denial: fixture'
     exit 1
 fi
@@ -208,9 +223,9 @@ j="$(run snapshot)"
 assert_json "$j" fcm_state=disconnected
 settime 11075
 run monitor
-# Staged recovery: first trigger is GCM_RECONNECT; kernel stays disconnected so later triggers follow.
+# A rejected service start falls through to the remaining actions.
 test "$(grep -Ec '^(broadcast|startservice)' "$MCS_AM_LOG")" -eq 4
-test "$(grep '^broadcast' "$MCS_AM_LOG" | head -n 1)" = 'broadcast --user 0 -a com.google.android.intent.action.GCM_RECONNECT -p com.google.android.gms'
+test "$(grep -E '^(broadcast|startservice)' "$MCS_AM_LOG" | head -n 1)" = 'startservice --user 0 -n com.google.android.gms/.gcm.GcmService'
 if grep -q 'com.google.android.gms.INITIALIZE' "$MCS_AM_LOG"; then exit 1; fi
 if grep -q 'GTALK_' "$MCS_AM_LOG"; then exit 1; fi
 grep -q '本轮复采均未观察到已建立的 FCM 长连接' "$TMP/data/mcs-monitor-events.log"
@@ -244,10 +259,10 @@ assert_json "$j" fcm_state=disconnected
 assert_json "$j" fcm_source=gms_socket_absence
 settime 12610
 run monitor
-test "$(grep -E '^(broadcast|startservice)' "$MCS_AM_LOG" | sed -E 's/^broadcast.*[.]([A-Z_]+) -p .*/\1/;s/^startservice.*/GCM_SERVICE_START/')" = 'MCS_HEARTBEAT
+test "$(grep -E '^(broadcast|startservice)' "$MCS_AM_LOG" | sed -E 's/^broadcast.*[.]([A-Z_]+) -p .*/\1/;s/^startservice.*/GCM_SERVICE_START/')" = 'GCM_SERVICE_START
+MCS_HEARTBEAT
 ACTION_HEARTBEAT_NOW
-GCM_RECONNECT
-GCM_SERVICE_START'
+GCM_RECONNECT'
 export MCS_SS_MODE=absent
 
 # UID lookup failure and failed broadcasts do not invoke dump or fabricate recovery.
@@ -282,4 +297,17 @@ j="$(run snapshot)"
 assert_json "$j" fcm_state=unknown
 assert_json "$j" fcm_attempts=0
 test ! -s "$MCS_DUMP_LOG"
+
+rm -f "$TMP/data/mcs-monitor.state" "$TMP/data/mcs-evidence"
+: > "$MCS_AM_LOG"
+unset MCS_AM_FAIL
+export MCS_SENDER_UID=0 MCS_SS_MODE=service_connected MCS_AM_SERVICE_CONNECT=1 MCS_SERVICE_CONNECTED="$TMP/service-connected"
+settime 14500
+run monitor
+settime 14560
+run monitor
+test "$(grep -E '^(broadcast|startservice)' "$MCS_AM_LOG")" = 'startservice --user 0 -n com.google.android.gms/.gcm.GcmService'
+j="$(run snapshot)"
+assert_json "$j" fcm_state=connected
+assert_json "$j" fcm_last_result=restored
 echo 'PASS: APK monitor uses kernel socket evidence only; dumpsys is never invoked'

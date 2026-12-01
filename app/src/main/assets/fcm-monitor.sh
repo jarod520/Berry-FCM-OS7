@@ -327,15 +327,15 @@ retry_interval() {
 
 # Recovery triggers. Each stage is independent: a rejected command falls through to
 # the next one at once; an accepted one is followed by a kernel-socket re-sample and
-# "connected" ends the sequence. Verified-on-device triggers come first for the shell.
+# "connected" ends the sequence.
 #   MCS_HEARTBEAT / ACTION_HEARTBEAT_NOW heartbeat broadcasts
-#   GCM_RECONNECT       reconnect broadcast (not exported on OriginOS 7; tried as a last resort)
-#   GCM_SERVICE_START   best-effort explicit start of GMS's own GcmService (unverified)
+#   GCM_RECONNECT       reconnect broadcast
+#   GCM_SERVICE_START   explicit start of GMS's GcmService, attempted first
 # Never force-stops/restarts GMS and never alters DNS/VPN/proxy/routing.
 recovery_actions() {
     case "$(id -u 2>/dev/null)" in
-      0) echo "GCM_RECONNECT MCS_HEARTBEAT ACTION_HEARTBEAT_NOW GCM_SERVICE_START";;
-      2000) echo "MCS_HEARTBEAT ACTION_HEARTBEAT_NOW GCM_RECONNECT GCM_SERVICE_START";;
+      0) echo "GCM_SERVICE_START GCM_RECONNECT MCS_HEARTBEAT ACTION_HEARTBEAT_NOW";;
+      2000) echo "GCM_SERVICE_START MCS_HEARTBEAT ACTION_HEARTBEAT_NOW GCM_RECONNECT";;
       *) return 1;;
     esac
 }
